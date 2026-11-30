@@ -10,7 +10,8 @@ uncertainty calibration are scored together using a strictly proper 2D Student-$
 - Every place has a street number and at least 200 Google reviews. See [`DATASHEET.md`](DATASHEET.md).
 - **Headline metric**: mean negative log-likelihood (**Mean NLL**, bits/km², lower is better) and its equivalent
   **Effective radius** (spatial perplexity, in metres).
-- Current results: [`LEADERBOARD.md`](LEADERBOARD.md).
+- **Research post**: [Spatial Perplexity: Metric to track frontier progress](https://newmeasure.ai/research/spatial-perplexity).
+- **Current results**: [`LEADERBOARD.md`](LEADERBOARD.md).
 
 ## What the model sees
 
