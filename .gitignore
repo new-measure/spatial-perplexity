@@ -1,0 +1,7 @@
+node_modules/
+dist/
+.env
+*.lock
+*.tmp
+*.log
+.DS_Store
