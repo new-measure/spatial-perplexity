@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { parsePrediction } from "../src/parse.js";
-import { isBedrockAdaptiveClaudeModel, rewriteBedrockFixedThinkingPayload } from "../src/pi-runner.js";
+import { isBedrockAdaptiveClaudeModel, resolveBedrockFallbackModel, rewriteBedrockFixedThinkingPayload } from "../src/pi-runner.js";
 import { loadPlaces, validatePlaces, type Place } from "../src/places.js";
 import { buildPrompt, promptSha256, stripPlusCodes, SYSTEM_PROMPT } from "../src/prompt.js";
 import { leaderboardMarkdown } from "../src/report.js";
@@ -240,4 +240,29 @@ test("bedrock fixed-thinking detection and payload rewrite", () => {
       thinking: { type: "enabled", budget_tokens: 2048, display: "summarized" },
     },
   });
+});
+
+test("bedrock fallback resolves cross-region prefixes and gpt-6.3-astra alias", () => {
+  const catalog = new Map([
+    ["openai.gpt-6.2-astra", { id: "openai.gpt-6.2-astra", name: "GPT-6.2 Astra", cost: { input: 8.8, output: 44, cacheRead: 0.44, cacheWrite: 11 } }],
+    ["global.openai.gpt-6.2-astra", { id: "global.openai.gpt-6.2-astra", name: "GPT-6.2 Astra (Global)", cost: { input: 8, output: 40, cacheRead: 0.4, cacheWrite: 10 } }],
+  ]);
+  const lookup = (id: string) => catalog.get(id);
+
+  assert.deepEqual(resolveBedrockFallbackModel("global.openai.gpt-6.3-astra", lookup), {
+    id: "global.openai.gpt-6.3-astra",
+    name: "GPT-6.3 Astra (Global)",
+    cost: { input: 8, output: 40, cacheRead: 0.4, cacheWrite: 10 },
+  });
+  assert.deepEqual(resolveBedrockFallbackModel("openai.gpt-6.3-astra", lookup), {
+    id: "openai.gpt-6.3-astra",
+    name: "GPT-6.3 Astra",
+    cost: { input: 8.8, output: 44, cacheRead: 0.44, cacheWrite: 11 },
+  });
+  assert.deepEqual(resolveBedrockFallbackModel("us.openai.gpt-6.3-astra", lookup), {
+    id: "us.openai.gpt-6.3-astra",
+    name: "GPT-6.3 Astra (US)",
+    cost: { input: 8.8, output: 44, cacheRead: 0.44, cacheWrite: 11 },
+  });
+  assert.equal(resolveBedrockFallbackModel("openai.unknown-model", lookup), undefined);
 });

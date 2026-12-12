@@ -25,6 +25,51 @@ export const FIXED_THINKING_BUDGETS: Record<Exclude<ThinkingLevel, "off">, numbe
 
 const BEDROCK_ADAPTIVE_PATTERNS = ["opus-4-6", "opus-4-7", "opus-4-8", "opus-5", "sonnet-4-6", "sonnet-5", "haiku-5", "fable-5"];
 
+/** Newer Bedrock base model ids not yet cataloged in Pi 1.6.0, cloned from a compatible cataloged model. */
+const BEDROCK_MODEL_ALIASES: Record<string, { templateId: string; name: string }> = {
+  "openai.gpt-6.3-astra": { templateId: "openai.gpt-6.2-astra", name: "GPT-6.3 Astra" },
+};
+
+/**
+ * Resolves a Bedrock model id when Pi's catalog does not include it directly, supporting
+ * cross-region inference profile prefixes (e.g. `global.openai.gpt-5.4`) and newer model aliases.
+ */
+export function resolveBedrockFallbackModel<T extends { id: string; name: string; cost: { input: number; output: number; cacheRead: number; cacheWrite: number } }>(
+  modelId: string,
+  lookup: (id: string) => T | undefined,
+): T | undefined {
+  const match = modelId.match(/^(global|us|eu|ap|au|jp|in)\.(.+)$/);
+  const prefix = match?.[1];
+  const baseId = match ? match[2] : modelId;
+  const alias = BEDROCK_MODEL_ALIASES[baseId];
+  const templateBaseId = alias?.templateId ?? baseId;
+  if (prefix && alias) {
+    const prefixedTemplate = lookup(`${prefix}.${templateBaseId}`);
+    if (prefixedTemplate) {
+      const label = prefix === "global" ? "Global" : prefix.toUpperCase();
+      return { ...prefixedTemplate, id: modelId, name: `${alias.name} (${label})` };
+    }
+  }
+  const base = lookup(templateBaseId);
+  if (!base) return undefined;
+  if (!prefix) {
+    return alias ? { ...base, id: modelId, name: alias.name } : undefined;
+  }
+  const scale = prefix === "global" ? 1 / 1.1 : 1;
+  return {
+    ...base,
+    id: modelId,
+    name: `${alias?.name ?? base.name} (${prefix === "global" ? "Global" : prefix.toUpperCase()})`,
+    cost: {
+      ...base.cost,
+      input: base.cost.input * scale,
+      output: base.cost.output * scale,
+      cacheRead: base.cost.cacheRead * scale,
+      cacheWrite: base.cost.cacheWrite * scale,
+    },
+  };
+}
+
 /** Mirrors pi-ai's bedrock-converse-stream adaptive-thinking model detection. */
 export function isBedrockAdaptiveClaudeModel(model: { provider: string; id: string; name?: string }): boolean {
   if (model.provider !== "amazon-bedrock") return false;
@@ -180,23 +225,7 @@ export async function createPredictor(options: {
   }
   let registered = modelRuntime.getModel(options.provider, options.modelId);
   if (!registered && options.provider === "amazon-bedrock") {
-    // Support Bedrock cross-region inference profile prefixes (e.g. global.openai.gpt-5.4) even when Pi only catalogs the base model id.
-    const match = options.modelId.match(/^(global|us|eu|ap|au|jp|in)\.(.+)$/);
-    const base = match ? modelRuntime.getModel(options.provider, match[2]) : undefined;
-    if (base) {
-      const scale = match![1] === "global" ? 1 / 1.1 : 1;
-      registered = {
-        ...base,
-        id: options.modelId,
-        name: `${base.name} (${match![1].toUpperCase()})`,
-        cost: {
-          input: base.cost.input * scale,
-          output: base.cost.output * scale,
-          cacheRead: base.cost.cacheRead * scale,
-          cacheWrite: base.cost.cacheWrite * scale,
-        },
-      };
-    }
+    registered = resolveBedrockFallbackModel(options.modelId, (id) => modelRuntime.getModel(options.provider, id));
   }
   if (!registered) throw new Error(`Pi model not found: ${options.provider}/${options.modelId}`);
   const anthropicAdaptive = (registered.compat as { forceAdaptiveThinking?: boolean } | undefined)?.forceAdaptiveThinking === true;
